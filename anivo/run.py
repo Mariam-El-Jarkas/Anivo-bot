@@ -39,15 +39,16 @@ def _words(title):
     return {word for word in cleaned.split() if word not in STOP_WORDS and len(word) > 1}
 
 
-def is_duplicate_story(title, sent_titles, threshold=0.6):
+def is_duplicate_story(title, sent_titles, threshold=0.7):
     """The same story often appears on several news sites; send it once."""
     words = _words(title)
     if len(words) < 3:
         return False
     for other in sent_titles:
         other_words = _words(other)
-        union = words | other_words
-        if union and len(words & other_words) / len(union) >= threshold:
+        shared = words & other_words
+        smaller = min(len(words), len(other_words))
+        if len(shared) >= 4 and smaller and len(shared) / smaller >= threshold:
             return True
     return False
 
