@@ -58,7 +58,7 @@ Anivo-bot/
 │   ├── scheduled-check.yml          # news check, every 5 minutes
 │   ├── anivo-command.yml            # runs /schedule, /top-anime, /top-characters
 │   ├── register-discord-commands.yml# one-time command registration
-│   └── episode-check.yml            # episode alerts (on hold, manual only)
+│   └── episode-check.yml            # new episode alerts, every 10 minutes
 ├── anivo/
 │   ├── run.py                       # entry point and news pipeline
 │   ├── sources.py                   # feeds, Anime Trending charts, schedule
@@ -108,10 +108,10 @@ Open **Actions**, pick a workflow, and choose **Run workflow**. `ANIVO - Run a c
 
 - News: public RSS feeds listed in `anivo/sources.py`.
 - Charts: [Anime Trending](https://www.animetrending.com) public chart pages.
-- Schedule: AniList airing data (WitAnime and Jikan are tried first but are unreachable from GitHub). It lists the day, poster and title but no air times, so none are shown.
+- Schedule and episodes: AniList airing data (WitAnime and Jikan are tried first for the schedule but are unreachable from GitHub). It lists the day, poster and title but no air times, so none are shown.
 
 ## Limitations
 
 - X (Twitter) accounts are not used. There is no free, reliable way to read them.
 - Machine-written Arabic should be read before publishing.
-- Episode alerts are on hold: WitAnime answers GitHub servers with HTTP 403.
+- Episode alerts use AniList airing data and link to the official stream (Crunchyroll first, which has Arabic subtitles on many titles, not all). Arabic-subtitle fan sites such as WitAnime block GitHub servers, so they are not used.
