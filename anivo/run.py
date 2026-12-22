@@ -1,4 +1,5 @@
 
+import random
 import time
 import sys
 
@@ -51,6 +52,19 @@ def is_duplicate_story(title, sent_titles, threshold=0.7):
         if len(shared) >= 4 and smaller and len(shared) / smaller >= threshold:
             return True
     return False
+
+
+EPISODE_LINES = [
+    'الحلقة {ep} من أنمي "{name}" متوفرة الآن مترجمة للعربية',
+    'نزلت الحلقة {ep} من أنمي "{name}" مع الترجمة العربية',
+    'الحلقة الجديدة ({ep}) من أنمي "{name}" صارت متاحة بالترجمة العربية',
+    'تقدرون تشاهدون الحلقة {ep} من أنمي "{name}" مترجمة للعربية الآن',
+]
+
+
+def episode_message(item):
+    line = random.choice(EPISODE_LINES).format(ep=item["episode"], name=item["anime"])
+    return f"{bold(line)}\n\n{item['url']}\n\n{bold(SIGNATURE)}"
 
 
 def alert_if_all_sources_failed(failures):
@@ -115,23 +129,23 @@ def main():
         return
 
     if "--episodes" in sys.argv:
-        items = fetch_recent_witanime_episodes(24)
+        items = fetch_recent_witanime_episodes()
         if not items:
-            print("[SKIPPED] No recent WitAnime episodes could be fetched.")
+            print("[SKIPPED] No WitAnime episodes could be fetched.")
             return
+        first_run = not get_cache("witanime:initialized")
         sent_count = 0
-        for item in items:
+        for item in reversed(items):  # oldest first
             cache_key = f"witanime:{item['url']}"
             if get_cache(cache_key):
                 continue
-            content = bold(
-                f"Anime {item['anime']} ep {item['episode']} is out.\n"
-                f"{item['url']}\n\n{SIGNATURE}"
-            )
-            send_message(content)
-            set_cache(cache_key, {"sent": True})
+            set_cache(cache_key, {"sent": not first_run})
+            if first_run:
+                continue  # first run: remember what is already out, send nothing
+            send_message(episode_message(item))
             sent_count += 1
-        print(f"[DONE] Sent {sent_count} recent WitAnime episodes.")
+        set_cache("witanime:initialized", {"at": time.time()})
+        print(f"[DONE] Sent {sent_count} new WitAnime episodes.")
         return
 
     if "--schedule" in sys.argv:
