@@ -58,7 +58,7 @@ Anivo-bot/
 │   ├── scheduled-check.yml          # news check, every 5 minutes
 │   ├── anivo-command.yml            # runs /schedule, /top-anime, /top-characters
 │   ├── register-discord-commands.yml# one-time command registration
-│   └── episode-check.yml            # new WitAnime episodes, every 10 minutes
+│   └── episode-check.yml            # episode alerts (on hold, manual only)
 ├── anivo/
 │   ├── run.py                       # entry point and news pipeline
 │   ├── sources.py                   # feeds, Anime Trending charts, schedule
@@ -108,10 +108,10 @@ Open **Actions**, pick a workflow, and choose **Run workflow**. `ANIVO - Run a c
 
 - News: public RSS feeds listed in `anivo/sources.py`.
 - Charts: [Anime Trending](https://www.animetrending.com) public chart pages.
-- Episodes and schedule: the WitAnime home and schedule pages. It lists the day, poster and title but no air times, so none are shown.
+- Schedule: AniList airing data (WitAnime and Jikan are tried first but are unreachable from GitHub). It lists the day, poster and title but no air times, so none are shown.
 
 ## Limitations
 
 - X (Twitter) accounts are not used. There is no free, reliable way to read them.
 - Machine-written Arabic should be read before publishing.
-- Episode alerts depend on WitAnime, an unofficial site. If it changes its layout or blocks GitHub, the alerts stop and the job needs updating.
+- Episode alerts are on hold: WitAnime answers GitHub servers with HTTP 403.
