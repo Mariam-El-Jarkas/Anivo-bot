@@ -1,10 +1,8 @@
 name: ANIVO - Check WitAnime episodes
 
-# Reads the latest episodes from the WitAnime home page (the old sitemap is
-# blocked) and sends each new one once. The first run only records what is out.
+# On hold: WitAnime answers GitHub servers with HTTP 403 (home page and
+# sitemap), so this job cannot read episodes yet. Manual runs only.
 on:
-  schedule:
-    - cron: "*/10 * * * *"
   workflow_dispatch:
 
 permissions:
