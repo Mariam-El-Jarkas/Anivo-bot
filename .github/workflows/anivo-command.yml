@@ -1,0 +1,51 @@
+name: ANIVO - Run a command
+
+# Triggered by Discord slash commands (see discord-commands/) or by hand from the
+# Actions tab. Sends the result to the configured Discord DM.
+
+on:
+  workflow_dispatch:
+    inputs:
+      command:
+        description: "What to send"
+        required: true
+        type: choice
+        options:
+          - schedule
+          - top-anime
+          - top-characters
+      day:
+        description: "Schedule only: Monday-Sunday (empty = whole week)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Send result to Discord
+        env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_USER_IDS: ${{ secrets.DISCORD_USER_IDS }}
+          COMMAND: ${{ inputs.command }}
+          DAY: ${{ inputs.day }}
+        run: |
+          case "$COMMAND" in
+            schedule)
+              case "$DAY" in
+                ""|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday) ;;
+                *) echo "Invalid day: $DAY"; exit 1 ;;
+              esac
+              if [ -n "$DAY" ]; then python -m anivo.run --schedule "$DAY"; else python -m anivo.run --schedule; fi ;;
+            top-anime) python -m anivo.run --top-anime ;;
+            top-characters) python -m anivo.run --top-characters ;;
+            *) echo "Unknown command: $COMMAND"; exit 1 ;;
+          esac
