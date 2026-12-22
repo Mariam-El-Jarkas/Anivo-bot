@@ -1,6 +1,8 @@
 import os
 import requests
 
+from anivo.media import find_poster
+
 API = "https://discord.com/api/v10"
 SIGNATURE = "🌸 أنيفو || ANIVO 🌸"
 
@@ -72,6 +74,11 @@ def bold(text):
     return "\n".join(f"**{line}**" if line else "" for line in text.strip().splitlines())
 
 
-def send_news(item, arabic):
+def send_news(item, arabic, video_link=None):
+    """Video news: bold sentence, the video link, signature. Other news: text + poster."""
+    if video_link:
+        content = f"{bold(arabic)}\n\n{video_link}\n\n{bold(SIGNATURE)}"
+        send_message(content)
+        return
     content = bold(f"{arabic}\n\nالمصدر: {item['link']}\n\n{SIGNATURE}")
-    send_message(content, item.get("image_url"))
+    send_message(content, find_poster(item))
