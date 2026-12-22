@@ -27,7 +27,7 @@ jobs:
         env:
           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
           DISCORD_USER_IDS: ${{ secrets.DISCORD_USER_IDS }}
-                  run: python -m anivo.run --episodes
+        run: python -m anivo.run --episodes
 
       - name: Save ANIVO SQLite memory
         run: |
