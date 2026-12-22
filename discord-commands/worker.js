@@ -142,4 +142,21 @@ export default {
     }
     return reply("⏳ جارٍ التحضير… سيصلك الناتج في الرسائل الخاصة خلال دقيقة تقريباً.");
   },
+
+  // Cloudflare cron triggers (every 5 and 10 minutes) start the bot, because
+  // GitHub's own schedule is unreliable on free repositories.
+  async scheduled(event, env) {
+    const file = event.cron === "*/10 * * * *" ? "episode-check.yml" : "scheduled-check.yml";
+    const repo = env.GITHUB_REPO || "Mariam-El-Jarkas/Anivo-bot";
+    await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${file}/dispatches`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+        Accept: "application/vnd.github+json",
+        "User-Agent": "anivo-commands-worker",
+        "X-GitHub-Api-Version": "2022-11-28",
+      },
+      body: JSON.stringify({ ref: "main" }),
+    });
+  },
 };
