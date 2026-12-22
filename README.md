@@ -2,226 +2,116 @@
 
 ### Your personal anime news assistant.
 
-[![GitHub Actions](https://github.com/Mariam-El-Jarkas/Anivo-bot/actions/workflows/scheduled-check.yml/badge.svg)](https://github.com/Mariam-El-Jarkas/Anivo-bot/actions/workflows/scheduled-check.yml)
-![Python](https://img.shields.io/badge/Python-3.x-3776AB?logo=python&logoColor=white)
+[![News check](https://github.com/Mariam-El-Jarkas/Anivo-bot/actions/workflows/scheduled-check.yml/badge.svg)](https://github.com/Mariam-El-Jarkas/Anivo-bot/actions/workflows/scheduled-check.yml)
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![Google Gemini](https://img.shields.io/badge/AI-Google%20Gemini-8E75B2?logo=googlegemini&logoColor=white)
-![Discord](https://img.shields.io/badge/Notifications-Discord-5865F2?logo=discord&logoColor=white)
-![Automation](https://img.shields.io/badge/Automation-GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)
+![Discord](https://img.shields.io/badge/Delivery-Discord-5865F2?logo=discord&logoColor=white)
+![GitHub Actions](https://img.shields.io/badge/Automation-GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)
 
-**ANIVO** is a personal anime-news assistant designed to make collecting and preparing anime news easier.
+ANIVO watches anime news sites, rewrites each fresh story in clear Modern Standard Arabic with Google Gemini, and sends it to a private Discord DM, ready to copy into a community chat. It runs for free on GitHub Actions, so no computer or server has to stay on.
 
-It automatically monitors selected anime news sources on X, filters recent posts, transforms useful updates into clear Modern Standard Arabic using Google Gemini, and sends the prepared news directly to a private Discord DM.
+## Features
 
-Instead of constantly checking multiple accounts and manually preparing every update, ANIVO brings the news to one place, ready for review and publication.
+- **Fast, free sources:** Anime News Network, Anime Corner, Anime Trending, Siliconera and MyAnimeList, checked every 5 minutes. Extra RSS feeds can be added with `EXTRA_FEEDS`.
+- **Only fresh news:** stories from the last 24 hours, each sent once. The same story from two sites is sent once.
+- **No reposts:** reposts and retweet-style items are dropped.
+- **Natural Arabic:** Gemini rewrites with a different style each time and avoids repeating recent openings, so messages don't all sound alike. Anime titles and names stay in English.
+- **Poster images:** normal news arrives with the story's poster.
+- **Video news:** trailers and teasers arrive as one bold Arabic line, the YouTube link, and the ANIVO signature.
+- **Slash commands in Discord:** `/schedule`, `/top-anime` and `/top-characters`.
+- **Failure alerts:** if every source fails, ANIVO tells you instead of staying silent.
 
----
+## Discord commands
 
-## ✨ Features
+| Command | What you get |
+|---|---|
+| `/schedule` | The weekly anime schedule as image pages. Add `day` for one day only. |
+| `/top-anime` | This week's Anime Trending top anime chart. |
+| `/top-characters` | This week's top male and female characters. |
 
-- **Automated source monitoring:** Checks selected anime news accounts through RSS feeds.
-- **Recent news filtering:** Processes posts published within the last 24 hours.
-- **AI-powered Arabic rewriting:** Uses Google Gemini to turn source posts into clear, readable Arabic news.
-- **Original terminology:** Preserves anime titles, character names, and other relevant names in English.
-- **Source attribution:** Includes the original post link with each prepared news item.
-- **Duplicate prevention:** Keeps track of previously processed posts to avoid repeated notifications.
-- **Content filtering:** Skips posts that do not contain enough information to produce a reliable news update.
-- **Private Discord notifications:** Sends prepared news directly to the configured Discord user.
-- **Scheduled execution:** Runs automatically through GitHub Actions without requiring a computer or phone to stay online.
+Only the user IDs listed in `ALLOWED_USER_IDS` can use them. Results arrive as DMs to every ID in `DISCORD_USER_IDS`. Setup details are in [`discord-commands/`](discord-commands/).
 
-## ⚙️ How It Works
+## How it works
 
 ```mermaid
-flowchart TD
-    A["Selected X Accounts"] --> B["FxTwitter RSS Feeds"]
-    B --> C["Python Feed Processor"]
-    C --> D["24-Hour Filter"]
-    D --> E["Duplicate Detection"]
-    E --> F["Google Gemini"]
-    F --> G["Content Validation"]
-    G --> H["Discord DM"]
-    H --> I["Ready for Publication"]
-    E --> J["Saved Post History"]
-    J --> E
+flowchart LR
+    A[News sites RSS] --> B[Filter: 24h, reposts, duplicates, seen]
+    B --> C[Gemini Arabic rewrite]
+    C --> D[Poster or YouTube link]
+    D --> E[Discord DM]
+    B --> F[(SQLite memory)]
+    G[Discord slash command] --> H[Cloudflare Worker]
+    H --> I[GitHub Actions: Run a command]
+    I --> E
 ```
 
-1. GitHub Actions triggers the scheduled workflow.
-2. ANIVO retrieves posts from the configured RSS feeds.
-3. Posts outside the 24-hour window are discarded.
-4. Previously processed posts are ignored.
-5. Eligible posts are sent to Google Gemini for Arabic rewriting.
-6. Posts with insufficient source information are skipped.
-7. Successfully prepared news items are delivered to Discord.
-8. Processed post IDs are saved to prevent duplicate notifications in future runs.
+- **News:** `ANIVO - Scheduled source check` runs every 5 minutes, sends up to 5 new stories per run, and saves what it has seen in `data/anivo.db`.
+- **Commands:** a small Cloudflare Worker receives the Discord command, checks the Discord signature and the allowed users, and starts the `ANIVO - Run a command` workflow, which sends the result.
 
-## 📰 Monitored Sources
+GitHub does not guarantee the exact minute a scheduled run starts, so a story can arrive a few minutes late.
 
-ANIVO currently monitors these X accounts:
-
-| Source | Account |
-|---|---|
-| Anime Therapy | [@animetherapy](https://x.com/animetherapy) |
-| Ahmed M. | [@ahmedm94m](https://x.com/ahmedm94m) |
-| ASCom | [@ascom0](https://x.com/ascom0) |
-| Anime Raku | [@animerakuar](https://x.com/animerakuar) |
-
-Sources are configured in `anivo/sources.py`.
-
-## 🛠️ Tech Stack
-
-| Technology | Purpose |
-|---|---|
-| Python | Core application and processing logic |
-| FxTwitter RSS | Retrieves posts from monitored X accounts |
-| Google Gemini API | Arabic news rewriting |
-| Discord API | Private news notifications |
-| GitHub Actions | Scheduled automation |
-| SQLite | Persistent seen-post history and cache |
-
-## 📁 Project Structure
+## Project structure
 
 ```text
 Anivo-bot/
-│
-├── .github/
-│   └── workflows/
-│       └── scheduled-check.yml
-│
+├── .github/workflows/
+│   ├── scheduled-check.yml          # news check, every 5 minutes
+│   ├── anivo-command.yml            # runs /schedule, /top-anime, /top-characters
+│   ├── register-discord-commands.yml# one-time command registration
+│   └── episode-check.yml            # WitAnime episodes (on hold, manual only)
 ├── anivo/
-│   ├── __init__.py
-│   ├── sources.py
-│   ├── rewriter.py
-│   ├── discord_client.py
-│   ├── state.py
-│   └── run.py
-│
-├── data/
-│   └── anivo.db
-│
-├── requirements.txt
-├── .gitignore
-└── README.md
+│   ├── run.py                       # entry point and news pipeline
+│   ├── sources.py                   # feeds, Anime Trending charts, schedule
+│   ├── rewriter.py                  # Gemini prompts and Arabic styles
+│   ├── media.py                     # YouTube link and poster lookup
+│   ├── discord_client.py            # Discord DM delivery
+│   ├── ranking_image.py             # chart and schedule images
+│   └── state.py                     # SQLite memory
+├── discord-commands/
+│   ├── worker.js                    # Cloudflare Worker for slash commands
+│   └── register-commands.mjs        # registers the commands with Discord
+├── data/anivo.db                    # seen stories (committed by the workflow)
+├── .env.example
+└── requirements.txt
 ```
 
-### Main Components
+## Setup
 
-- `sources.py` — Fetches and parses RSS feeds from monitored accounts.
-- `rewriter.py` — Sends eligible posts to Gemini and handles Arabic news generation.
-- `discord_client.py` — Delivers prepared news to Discord.
-- `state.py` — Loads and saves previously processed post IDs.
-- `run.py` — Coordinates the monitoring, filtering, rewriting, and notification process.
-- `scheduled-check.yml` — Defines the automated GitHub Actions workflow.
+### Repository secrets
 
-## 🚀 Automation
+Add these under **Settings → Secrets and variables → Actions**:
 
-ANIVO runs through GitHub Actions.
-
-| Setting | Configuration |
-|---|---|
-| Execution | Scheduled GitHub Actions workflow |
-| Schedule | Every 15 minutes |
-| News window | Rolling 24 hours |
-| Maximum posts per run | 5 eligible unseen posts |
-| Notifications | Private Discord DM |
-| State storage | `data/anivo.db` (SQLite) |
-
-The workflow is designed to run automatically in GitHub's hosted environment. No local machine needs to remain online.
-
-ANIVO processes up to five eligible, previously unseen posts per execution to keep each run manageable.
-
-*GitHub Actions scheduling is not guaranteed to start at the exact scheduled minute.*
-
-## 🔐 Configuration
-
-The application uses GitHub repository secrets to protect API credentials.
-
-Configure the required secrets under:
-
-**Repository → Settings → Secrets and variables → Actions**
-
-| Secret | Description |
+| Secret | Purpose |
 |---|---|
 | `GEMINI_API_KEY` | Google Gemini API key |
-| `DISCORD_BOT_TOKEN` | Discord bot authentication token |
-| `DISCORD_USER_IDS` | Comma/space-separated Discord recipient IDs |
-| `DISCORD_USER_ID` | Legacy fallback for a single Discord recipient |
-| `EXTRA_FEEDS` | Optional additional RSS feeds, if supported by the current configuration |
+| `DISCORD_BOT_TOKEN` | Discord bot token |
+| `DISCORD_USER_IDS` | Recipient Discord user IDs, separated by commas |
+| `EXTRA_FEEDS` | Optional extra RSS feed URLs |
 
-Never commit API keys, bot tokens, or other credentials to the repository.
+Optional settings: `GEMINI_MODEL` (default `gemini-3.5-flash-lite`), `ANIVO_RETENTION_DAYS` (default 7). Never commit keys or tokens.
 
-### Discord recipients and manual rechecks
+### Slash commands (one time)
 
-Set `DISCORD_USER_IDS` to a space-separated or comma-separated list of recipient IDs. It supports the existing `DISCORD_USER_ID` secret as a fallback.
+1. In the Discord Developer Portal, copy the application's **Public Key** and **Application ID**.
+2. Create a Cloudflare Worker from `discord-commands/worker.js` and add its variables:
+   - `DISCORD_PUBLIC_KEY`: the Public Key
+   - `ALLOWED_USER_IDS`: user IDs allowed to run commands, separated by commas
+   - `GITHUB_TOKEN` (secret): a fine-grained token for this repository with **Actions: Read and write**. It expires, so renew it before the expiry date.
+3. Set the Worker URL as the **Interactions Endpoint URL** in the Developer Portal.
+4. Run the **ANIVO - Register Discord commands** workflow once and enter the Application ID.
 
-For the supplied friend ID, use:
+### Run something by hand
 
-```text
-DISCORD_USER_IDS=<your-user-id>,1574342548288307261
-```
+Open **Actions**, pick a workflow, and choose **Run workflow**. `ANIVO - Run a command` lets you pick `schedule`, `top-anime` or `top-characters`.
 
-No always-on Discord bot or external host is required. GitHub Actions runs:
+## Data sources
 
-- Every 15 minutes: source news checks
-- Every 30 minutes: recent WitAnime episode checks
-- Sunday at 10:00 UTC: Anime Trending weekly report
-- Sunday at 09:00 UTC: full anime schedule
+- News: public RSS feeds listed in `anivo/sources.py`.
+- Charts: [Anime Trending](https://www.animetrending.com) public chart pages.
+- Schedule: the WitAnime schedule page. It lists the day, poster and title but no air times, so none are shown.
 
-You can recheck immediately from GitHub:
+## Limitations
 
-1. Open **Actions**.
-2. Choose **ANIVO - Weekly Anime Trending report**, **ANIVO - Check WitAnime episodes**, or **ANIVO - Anime schedule**.
-3. Select **Run workflow**.
-
-Anime Trending rankings are fetched directly from the public chart pages:
-
-- Top anime: `https://www.anitrendz.com/charts/top-anime`
-- Male characters: `https://www.anitrendz.com/charts/male-characters`
-- Female characters: `https://www.anitrendz.com/charts/female-characters`
-
-Weekly anime and character reports use English-labeled poster layouts with a week/season header, chart period, Anime Trending ranks, and artwork. The Discord message still contains the short Arabic title and ANIVO signature, followed by the image. Character ranking positions stay within Anime Trending's separate male and female charts. The anime chart ranks series, not individual episode ratings.
-
-The weekly anime schedule is sent as English poster pages with anime covers beside each title and episode number when available. Airing times are intentionally omitted because viewers may be in different time zones. Up to 20 shows appear on each page. Schedule sources are tried in order: WitAnime, Jikan, then AniList, which covers the next seven days; days without listed shows are omitted. If every schedule source is unavailable, the workflow fails visibly instead of reporting a successful run without sending a schedule. WitAnime releases are detected from its public episode sitemap every 30 minutes. `ANIVO_RETENTION_DAYS` defaults to 7, and old seen-post IDs are pruned automatically.
-
-## 📌 Content Guidelines
-
-ANIVO is designed to prepare useful news updates, not blindly rewrite every post.
-
-Its processing rules include:
-
-- Prioritize posts from the most recent 24 hours.
-- Preserve original anime titles and relevant names in English.
-- Write news in clear Modern Standard Arabic.
-- Avoid introducing information that is not supported by the source.
-- Skip posts that lack sufficient information.
-- Retain the original source link for attribution.
-- Avoid sending the same post repeatedly.
-
-Prepared updates are intended for review before publication.
-
-## ⚠️ Limitations
-
-- RSS feed availability depends on the external feed provider.
-- Temporary feed errors may prevent a source from being checked during a particular run.
-- GitHub Actions schedules can experience delays.
-- AI-generated text can require manual correction or verification.
-- The bot depends on the availability and usage limits of its external APIs.
-- Only configured sources are monitored.
-
-## 🔮 Future Improvements
-
-Potential improvements include:
-
-- More reliable RSS retrieval and retry handling.
-- Better preservation of original source images.
-- Improved detection of duplicate news reported by different accounts.
-- Additional content classification and filtering.
-- More flexible source management.
-
-## 🌸 Identity
-
-**ANIVO || أنيفو**
-
-A personal tool built to make anime-news monitoring and preparation simpler, faster, and more convenient.
-
----
-
-<sub>Built with Python, Google Gemini, Discord, and GitHub Actions.</sub>
+- X (Twitter) accounts are not used. There is no free, reliable way to read them.
+- Machine-written Arabic should be read before publishing.
+- Episode alerts are on hold because WitAnime blocks the sitemap the old job relied on.
