@@ -8,7 +8,8 @@ from anivo.state import load, save
 from anivo.rewriter import SkipItem, rewrite
 from anivo.discord_client import send_news
 from anivo.media import find_video_link, is_video_news
-from anivo.discord_client import send_message, bold, SIGNATURE
+from anivo import subscribers
+from anivo.discord_client import DMRefused, send_dm, send_message, bold, SIGNATURE
 from anivo.ranking_image import (
     build_character_image,
     build_ranking_image,
@@ -80,6 +81,30 @@ def alert_if_all_sources_failed(failures):
 
 
 def main():
+    if "--subscribe" in sys.argv:
+        index = sys.argv.index("--subscribe")
+        user_id, interaction_token = sys.argv[index + 1], sys.argv[index + 2]
+        welcome = bold(
+            "أهلاً بك في أنيفو، تم تفعيل اشتراكك بنجاح.\n"
+            "ستصلك أحدث أخبار الأنمي والحلقات الجديدة هنا.\n"
+            "لإيقاف الرسائل في أي وقت اكتب /unsubscribe\n\n"
+            + SIGNATURE
+        )
+        try:
+            send_dm(user_id, welcome)
+        except DMRefused:
+            subscribers.edit_reply(
+                interaction_token,
+                "تعذّر إرسال رسالة خاصة لك. افتح الرسائل الخاصة من إعدادات الخصوصية في ديسكورد، "
+                "أو انضم إلى سيرفر أنيفو ثم اكتب /subscribe مرة أخرى.",
+            )
+            print(f"[INFO] DM refused for {user_id}")
+            return
+        subscribers.add_subscriber(user_id)
+        subscribers.edit_reply(interaction_token, "✅ تم الاشتراك. تفقّد رسائلك الخاصة.")
+        print("[DONE] New subscriber added.")
+        return
+
     if "--top-anime" in sys.argv:
         anime_items = fetch_anitrendz_chart("top-anime", 10)
         week = {
@@ -139,7 +164,7 @@ def main():
             set_cache(cache_key, {"sent": not first_run})
             if first_run:
                 continue  # first run: remember what is already out, send nothing
-            send_message(episode_message(item))
+            send_message(episode_message(item), include_subscribers=True)
             sent_count += 1
         set_cache("episodes:initialized", {"at": time.time()})
         print(f"[DONE] Sent {sent_count} new episodes.")
