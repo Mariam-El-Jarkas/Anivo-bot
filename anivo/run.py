@@ -4,7 +4,7 @@ import sys
 
 from anivo.sources import fetch_all
 from anivo.state import load, save
-from anivo.rewriter import rewrite
+from anivo.rewriter import SkipItem, rewrite
 from anivo.discord_client import send_news
 from anivo.discord_client import send_message, bold, SIGNATURE
 from anivo.ranking_image import (
@@ -14,6 +14,7 @@ from anivo.ranking_image import (
     current_week_data,
 )
 from anivo.sources import (
+    NEWS_FEEDS,
     fetch_anitrendz_chart,
     fetch_anime_schedule,
     fetch_recent_witanime_episodes,
@@ -22,26 +23,66 @@ from anivo.state import get_cache, set_cache
 
 MAX_AGE_SECONDS = 24 * 60 * 60
 FUTURE_TOLERANCE_SECONDS = 300
+MAX_PER_RUN = 5
+SENT_TITLES_KEY = "news:sent_titles"
+ALERT_KEY = "news:source_alert"
+SOURCES_KEY = "news:sources_v2"
+BACKLOG_HOURS = 3
+ALERT_EVERY_SECONDS = 6 * 60 * 60
+NEWS_FEED_LABELS = [label for label, _ in NEWS_FEEDS]
+STOP_WORDS = {"the", "a", "an", "of", "to", "in", "for", "and", "on", "with", "new", "anime"}
+
+
+def _words(title):
+    cleaned = "".join(ch.lower() if ch.isalnum() else " " for ch in title)
+    return {word for word in cleaned.split() if word not in STOP_WORDS and len(word) > 1}
+
+
+def is_duplicate_story(title, sent_titles, threshold=0.6):
+    """The same story often appears on several news sites; send it once."""
+    words = _words(title)
+    if len(words) < 3:
+        return False
+    for other in sent_titles:
+        other_words = _words(other)
+        union = words | other_words
+        if union and len(words & other_words) / len(union) >= threshold:
+            return True
+    return False
+
+
+def alert_if_all_sources_failed(failures):
+    if len(failures) < len(NEWS_FEED_LABELS):
+        return
+    last = (get_cache(ALERT_KEY) or {}).get("at", 0)
+    if time.time() - last < ALERT_EVERY_SECONDS:
+        return
+    send_message(
+        "⚠️ **ANIVO:** كل مصادر الأخبار فشلت في هذه الدورة. قد يكون هناك عطل مؤقت أو تغيّر في المواقع."
+    )
+    set_cache(ALERT_KEY, {"at": time.time()})
 
 
 def main():
-    if "--weekly" in sys.argv:
+    if "--top-anime" in sys.argv:
         anime_items = fetch_anitrendz_chart("top-anime", 10)
-        if anime_items:
-            week = {
-                "no": anime_items[0].get("week_no"),
-                "season": anime_items[0].get("season"),
-                "date": anime_items[0].get("chart_date"),
-            }
-            content = f"**أفضل 10 أنميات أسبوعية من Anime Trending**\n\n{SIGNATURE}"
-            image_bytes = build_ranking_image(
-                anime_items,
-                title="Top 10 Anime This Week",
-                source_url="https://www.anitrendz.com/charts/top-anime",
-                week=week,
-            )
-            send_message(content, image_bytes=image_bytes, filename="anivo-top-anime-week.png")
+        week = {
+            "no": anime_items[0].get("week_no"),
+            "season": anime_items[0].get("season"),
+            "date": anime_items[0].get("chart_date"),
+        }
+        content = f"**أفضل 10 أنميات أسبوعية من Anime Trending**\n\n{SIGNATURE}"
+        image_bytes = build_ranking_image(
+            anime_items,
+            title="Top 10 Anime This Week",
+            source_url="https://www.animetrending.com/charts/top-anime",
+            week=week,
+        )
+        send_message(content, image_bytes=image_bytes, filename="anivo-top-anime-week.png")
+        print("[DONE] Sent top anime of the week.")
+        return
 
+    if "--top-characters" in sys.argv:
         male = fetch_anitrendz_chart("male-characters", 5)
         female = fetch_anitrendz_chart("female-characters", 5)
         character_items = [
@@ -56,20 +97,19 @@ def main():
             )
             for item in entries
         ]
-        if character_items:
-            content = f"**أفضل 10 شخصيات أسبوعية من Anime Trending**\n\n{SIGNATURE}"
-            character_week = {
-                "no": character_items[0].get("week_no"),
-                "season": character_items[0].get("season"),
-                "date": character_items[0].get("chart_date"),
-            }
-            image_bytes = build_character_image(
-                character_items,
-                week=character_week,
-                source_url="https://www.anitrendz.com/charts/male-characters",
-            )
-            send_message(content, image_bytes=image_bytes, filename="anivo-top-characters-week.png")
-        print("[DONE] Sent weekly Anime Trending report.")
+        content = f"**أفضل 10 شخصيات أسبوعية من Anime Trending**\n\n{SIGNATURE}"
+        character_week = {
+            "no": character_items[0].get("week_no"),
+            "season": character_items[0].get("season"),
+            "date": character_items[0].get("chart_date"),
+        }
+        image_bytes = build_character_image(
+            character_items,
+            week=character_week,
+            source_url="https://www.animetrending.com/charts/male-characters",
+        )
+        send_message(content, image_bytes=image_bytes, filename="anivo-top-characters-week.png")
+        print("[DONE] Sent top characters of the week.")
         return
 
     if "--episodes" in sys.argv:
@@ -121,10 +161,11 @@ def main():
         return
 
     state = load()
-    items = fetch_all()
+    items, failures = fetch_all()
 
     if not items:
         print("No feed items available.")
+        alert_if_all_sources_failed(failures)
         return
 
     now = time.time()
@@ -153,25 +194,49 @@ def main():
     print(f"[FILTER] Old/out-of-range: {old_count}")
     print(f"[FILTER] Missing publication date: {undated_count}")
 
-    fresh = [
-        item for item in recent
-        if item["id"] not in seen
-    ]
+    # First run on the new sources: don't flood the DM with a day of backlog.
+    # Only the last few hours are sent; older posts are marked as seen.
+    if not get_cache(SOURCES_KEY):
+        backlog_cutoff = now - BACKLOG_HOURS * 60 * 60
+        for item in recent:
+            if item["published_at"] < backlog_cutoff:
+                seen.add(item["id"])
+        set_cache(SOURCES_KEY, {"started": now})
+        recent = [item for item in recent if item["id"] not in seen]
 
+    # Oldest first, so news arrives in the order it was published.
+    fresh = sorted(
+        (item for item in recent if item["id"] not in seen),
+        key=lambda item: item["published_at"],
+    )
+
+    sent_titles = (get_cache(SENT_TITLES_KEY) or {}).get("titles", [])
     sent_count = 0
 
-    for item in reversed(fresh[-5:]):
+    for item in fresh:
+        if sent_count >= MAX_PER_RUN:
+            break
+        if is_duplicate_story(item["title"], sent_titles):
+            seen.add(item["id"])
+            print(f"[DUPLICATE] {item['link']}")
+            continue
         try:
             news_text = rewrite(item)
             send_news(item, news_text)
 
             seen.add(item["id"])
+            sent_titles = (sent_titles + [item["title"]])[-60:]
             sent_count += 1
             print(f"[SENT] {item['link']}")
 
-        except Exception as exc:
+        except SkipItem as exc:
+            # Permanent skip: don't retry this post on every run.
+            seen.add(item["id"])
             print(f"[SKIPPED] {item.get('link')}: {exc}")
+        except Exception as exc:
+            print(f"[ERROR] {item.get('link')}: {exc}")
 
+    set_cache(SENT_TITLES_KEY, {"titles": sent_titles})
     save({
         "initialized": True,
         "seen": list(seen)[-2000:]
