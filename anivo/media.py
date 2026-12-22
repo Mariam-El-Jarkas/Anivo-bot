@@ -30,8 +30,36 @@ def _page(url):
     return response.text
 
 
+def _words(text):
+    stop = {"the", "new", "anime", "season", "trailer", "teaser", "video", "reveals", "releases", "promo", "official", "key", "visual", "for", "and", "with", "from", "its", "gets", "get"}
+    return {w for w in re.findall(r"[a-z0-9]+", (text or "").lower()) if len(w) > 2 and w not in stop}
+
+
+def _search_youtube(item):
+    """Fallback: first YouTube result whose title matches the news title."""
+    title = item.get("title", "")
+    wanted = _words(title)
+    if not wanted:
+        return None
+    query = requests.utils.quote(f"{title} official trailer")
+    try:
+        page = requests.get(
+            f"https://www.youtube.com/results?search_query={query}",
+            headers={**HEADERS, "Accept-Language": "en-US,en;q=0.9"},
+            cookies={"CONSENT": "YES+1"},
+            timeout=20,
+        ).text
+    except Exception:
+        return None
+    for match in re.finditer(r'"videoRenderer":\{"videoId":"([\w-]{11})".{0,1500}?"title":\{"runs":\[\{"text":"([^"]+)"', page):
+        video_id, video_title = match.group(1), match.group(2)
+        if len(wanted & _words(video_title)) >= min(2, len(wanted)):
+            return f"https://youtu.be/{video_id}"
+    return None
+
+
 def find_video_link(item):
-    """Official video link: a YouTube link found inside the news article itself."""
+    """Video link: YouTube link inside the article, otherwise a matching YouTube search result."""
     candidates = [item.get("summary", "")]
     try:
         candidates.append(_page(item["link"]))
@@ -41,7 +69,7 @@ def find_video_link(item):
         match = YOUTUBE_ID.search(text or "")
         if match:
             return f"https://youtu.be/{match.group(1)}"
-    return None
+    return _search_youtube(item)
 
 
 def find_poster(item):
