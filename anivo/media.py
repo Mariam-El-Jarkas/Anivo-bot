@@ -59,7 +59,10 @@ def _search_youtube(item):
 
 
 def find_video_link(item):
-    """Video link: YouTube link inside the article, otherwise a matching YouTube search result."""
+    """Official trailer: search YouTube first; only if that finds nothing, use a link inside the article."""
+    found = _search_youtube(item)
+    if found:
+        return found
     candidates = [item.get("summary", "")]
     try:
         candidates.append(_page(item["link"]))
@@ -69,7 +72,7 @@ def find_video_link(item):
         match = YOUTUBE_ID.search(text or "")
         if match:
             return f"https://youtu.be/{match.group(1)}"
-    return _search_youtube(item)
+    return None
 
 
 def find_poster(item):
