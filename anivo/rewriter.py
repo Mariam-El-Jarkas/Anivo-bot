@@ -4,7 +4,6 @@ import random
 import requests
 
 from anivo.state import get_cache, set_cache
-from anivo.youtube import find_official_trailer
 
 MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 URL = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent"
@@ -41,7 +40,23 @@ def _remember_opener(text):
     set_cache(RECENT_KEY, {"openers": openers})
 
 
-def _build_prompt(item, style, avoid):
+VIDEO_PROMPT = (
+    "أنت محرر أخبار أنمي لقناة ANIVO. الخبر عن مقطع فيديو (عرض تشويقي أو دعائي أو ترويجي). "
+    "اكتب جملة واحدة فقط بالعربية الفصحى تبدأ بنوع الفيديو (مثل: العرض التشويقي، العرض الدعائي، "
+    "الإعلان الترويجي) ثم الموسم أو العمل بين علامتي تنصيص إن لزم، ثم موعد الصدور إن ذُكر في المصدر "
+    "(مثال: العرض التشويقي للموسم الثاني من أنمي \"Title\" والقادم في 5 يناير 2027). "
+    "أبقِ أسماء الأعمال بالإنجليزية. لا تخترع معلومات أو تواريخ. بدون رابط وبدون توقيع وبدون أي نص آخر. "
+    "إذا لم يكن الخبر عن الأنمي أو المانغا، أعد فقط NOT_ANIME."
+)
+
+
+def _build_prompt(item, style, avoid, video=False):
+    if video:
+        return (
+            f"{VIDEO_PROMPT}\n\n"
+            f"العنوان: {item.get('title', '')}\n"
+            f"النص: {item.get('summary', '')[:1500]}"
+        )
     avoid_text = "، ".join(f"«{opener}»" for opener in avoid) or "لا يوجد"
     banned_text = "، ".join(f"«{opener}»" for opener in BANNED_OPENERS)
     return (
@@ -67,18 +82,8 @@ class SkipItem(Exception):
     """The item should not be retried (not anime news, or too little information)."""
 
 
-def rewrite(item):
-    title = item.get("title", "")
-    summary = item.get("summary", "")
-    combined = f"{title}\n{summary}"
-    official_link = None
-    if any(marker in combined.lower() for marker in ("trailer", "عرض دعائي", "اعلان", "إعلان", "teaser")):
-        try:
-            official_link = find_official_trailer(title or summary)
-        except Exception:
-            official_link = None
-
-    prompt = _build_prompt(item, random.choice(STYLES), _recent_openers())
+def rewrite(item, video=False):
+    prompt = _build_prompt(item, random.choice(STYLES), _recent_openers(), video)
     response = requests.post(
         URL,
         params={"key": os.environ["GEMINI_API_KEY"]},
@@ -91,7 +96,6 @@ def rewrite(item):
     text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
     if not text or "NEEDS_REVIEW" in text or "NOT_ANIME" in text:
         raise SkipItem("Not anime news or insufficient source information; skipped.")
-    _remember_opener(text)
-    if official_link:
-        return f"News link ANIVO\n\n{text}\n\n{official_link}"
+    if not video:
+        _remember_opener(text)
     return text
