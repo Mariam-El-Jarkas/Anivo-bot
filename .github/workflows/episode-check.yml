@@ -1,8 +1,8 @@
 name: ANIVO - Check WitAnime episodes
 
+# On hold: WitAnime blocks the sitemap this job used (HTTP 403), so it found
+# nothing. Run by hand only until a new episode source is chosen.
 on:
-  schedule:
-    - cron: "*/30 * * * *"
   workflow_dispatch:
 
 permissions:
