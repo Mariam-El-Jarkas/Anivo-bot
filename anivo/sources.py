@@ -11,8 +11,26 @@ from datetime import datetime, timezone, timedelta
 from xml.etree import ElementTree
 from urllib.parse import urljoin
 
-FEED_BASE = os.getenv("FXTWITTER_BASE", "https://fxtwitter.com").rstrip("/")
-USERS = ["animetherapy", "ahmedm94m", "ascom0", "animerakuar"]
+# X/Twitter feeds are no longer available for free (fxtwitter, nitter and
+# similar mirrors return 404/403/410/429/451). ANIVO now reads fast anime news
+# sites that publish real RSS feeds. Verified from GitHub Actions on 2026-12-22.
+NEWS_FEEDS = [
+    ("Anime News Network", "https://www.animenewsnetwork.com/all/rss.xml"),
+    ("Anime Corner", "https://animecorner.me/feed/"),
+    ("Anime Trending", "https://anitrendz.net/news/feed"),
+    ("Siliconera", "https://www.siliconera.com/feed/"),
+    ("MyAnimeList", "https://myanimelist.net/rss/news.xml"),
+]
+HTML_TAG = re.compile(r"<[^>]+>")
+
+
+def clean_text(value):
+    return re.sub(r"\s+", " ", html.unescape(HTML_TAG.sub(" ", value or ""))).strip()
+
+
+def is_repost(item):
+    text = f"{item.get('title', '')} {item.get('summary', '')}".strip().lower()
+    return text.startswith(("rt @", "rt by", "reposted", "retweet"))
 
 
 def parse_feed(url, label):
@@ -31,8 +49,8 @@ def parse_feed(url, label):
 
     for entry in feed.entries:
         link = entry.get("link")
-        title = (entry.get("title") or "").strip()
-        summary = entry.get("summary") or entry.get("description") or ""
+        title = clean_text(entry.get("title"))
+        summary = clean_text(entry.get("summary") or entry.get("description") or "")
 
         if not link or not (title or summary):
             continue
@@ -74,31 +92,26 @@ def parse_feed(url, label):
 
 
 def fetch_all():
+    """Return (items, failures). Reposts are dropped here."""
     results = []
+    failures = []
 
-    for user in USERS:
+    feeds = list(NEWS_FEEDS)
+    for index, url in enumerate(
+        filter(None, (v.strip() for v in os.getenv("EXTRA_FEEDS", "").split(","))), 1
+    ):
+        feeds.append((f"Extra feed {index}", url))
+
+    for label, url in feeds:
         try:
-            url = f"{FEED_BASE}/{user}/feed.xml"
-            fetched = parse_feed(url, f"X @{user}")
+            fetched = [i for i in parse_feed(url, label) if not is_repost(i)]
             results.extend(fetched)
-            print(f"[OK] @{user}: {len(fetched)} posts")
+            print(f"[OK] {label}: {len(fetched)} posts")
         except Exception as exc:
-            print(f"[WARN] @{user}: {exc}")
+            failures.append(label)
+            print(f"[WARN] {label}: {exc}")
 
-    extra_feeds = filter(
-        None,
-        (value.strip() for value in os.getenv("EXTRA_FEEDS", "").split(",")),
-    )
-
-    for index, url in enumerate(extra_feeds, 1):
-        try:
-            fetched = parse_feed(url, f"Extra feed {index}")
-            results.extend(fetched)
-            print(f"[OK] extra feed {index}: {len(fetched)} posts")
-        except Exception as exc:
-            print(f"[WARN] extra feed {index}: {exc}")
-
-    return results
+    return results, failures
 
 
 def fetch_anime_schedule(day=None):
@@ -294,7 +307,7 @@ def fetch_witanime_schedule(day=None):
                 "image_url": image_url,
                 "url": urljoin(base, anime_url),
             })
-    return schedule[:100]
+    return schedule
 
 
 def fetch_anime_trending_feed():
@@ -339,52 +352,77 @@ def find_witanime_episode(anime_name, episode_number):
     return f"https://witanime.net/?search_param=animes&s={requests.utils.quote(anime_name)}"
 
 
+def _flight_text(page_html):
+    """Join the Next.js streamed (RSC) payload chunks of a page into one string."""
+    chunks = re.findall(
+        r'self\.__next_f\.push\(\[1,(".*?")\]\)</script>', page_html, re.S
+    )
+    return "".join(json.loads(chunk) for chunk in chunks)
+
+
 def fetch_anitrendz_chart(chart="top-anime", limit=10):
-    base = os.getenv("ANITRENDZ_BASE", "https://www.anitrendz.com").rstrip("/")
+    """Read a weekly chart from Anime Trending (formerly AniTrendz).
+
+    The site moved to animetrending.com and now streams its chart data
+    inside the page; the old __NEXT_DATA__ block no longer exists.
+    """
+    base = os.getenv("ANITRENDZ_BASE", "https://www.animetrending.com").rstrip("/")
     response = requests.get(
         f"{base}/charts/{chart}",
-        headers={"User-Agent": "Mozilla/5.0 (compatible; ANIVO/0.4)"},
+        headers={"User-Agent": "Mozilla/5.0 (compatible; ANIVO/0.5)"},
         timeout=25,
+        allow_redirects=True,
     )
     response.raise_for_status()
+    text = _flight_text(response.text)
 
-    match = re.search(
-        r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>',
-        response.text,
-        re.S,
-    )
-    if not match:
-        return []
+    marker = '"data":['
+    start = text.find('{"data":[{"ship"')
+    if start == -1:
+        start = text.find(marker)
+        if start == -1:
+            raise ValueError(f"Anime Trending chart data not found for {chart}")
+        start += len('"data":')
+    else:
+        start += len('{"data":')
+    rows, end = json.JSONDecoder().raw_decode(text[start:])
 
-    data = json.loads(html.unescape(match.group(1)))
-    charts = data.get("props", {}).get("pageProps", {}).get("charts", [])
-    if not charts:
-        return []
+    meta = {}
+    meta_match = re.search(
+        r'"chartDate":"([^"]+)","week":(\d+)', text[start + end:]
+    ) or re.search(r'"chartDate":"([^"]+)","week":(\d+)', text)
+    if meta_match:
+        meta = {"date": meta_match.group(1), "week": int(meta_match.group(2))}
+    season_match = re.search(
+        r'"(WINTER|SPRING|SUMMER|FALL)"," ",(\d{4}),"? ?ANIME SEASON', text
+    ) or re.search(r'\["(WINTER|SPRING|SUMMER|FALL)"," ",(\d{4})', text)
+    season = season_match.group(1).lower() if season_match else None
 
-    choices = charts[0].get("choices", [])
-    ranked = sorted(
-        choices,
-        key=lambda choice: int(choice.get("position", 10**9)),
-    )
-    return [
-        {
-            "name": choice.get("name") or choice.get("nameAlt") or "",
-            "position": choice.get("position"),
-            "sub_text": choice.get("subText"),
-            "image_url": (choice.get("images") or {}).get("full")
-            or (choice.get("images") or {}).get("large")
-            or (choice.get("images") or {}).get("small"),
-            "votes": choice.get("total"),
-            "previous_position": choice.get("previously"),
-            "weeks": choice.get("weeksAtTopTen"),
-            "week_no": charts[0].get("week"),
-            "season": charts[0].get("season"),
-            "chart_date": charts[0].get("date"),
-            "chart_votes": charts[0].get("votes"),
-        }
-        for choice in ranked[:limit]
-        if choice.get("name") or choice.get("nameAlt")
-    ]
+    entries = []
+    for row in rows:
+        if row.get("unranked"):
+            continue
+        subject = row.get("character") or row.get("anime") or {}
+        name = subject.get("name") or subject.get("name_romanji")
+        if not name:
+            continue
+        entries.append({
+            "name": name,
+            "position": row.get("rank_current"),
+            "sub_text": subject.get("subtext") or subject.get("anime_name"),
+            "image_url": subject.get("image_full_url")
+            or subject.get("image_large_url")
+            or subject.get("image_small_url"),
+            "previous_position": row.get("last_position"),
+            "weeks": row.get("top10_count"),
+            "week_no": meta.get("week"),
+            "season": season,
+            "chart_date": meta.get("date"),
+        })
+    entries.sort(key=lambda entry: int(entry.get("position") or 10**9))
+    if not entries:
+        raise ValueError(f"Anime Trending returned no entries for {chart}")
+    return entries[:limit]
 
 
 def fetch_recent_witanime_episodes(hours=24):
