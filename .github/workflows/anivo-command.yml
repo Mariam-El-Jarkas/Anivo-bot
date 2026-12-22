@@ -14,8 +14,17 @@ on:
           - schedule
           - top-anime
           - top-characters
+          - subscribe
       day:
         description: "Schedule only: Monday-Sunday (empty = whole week)"
+        required: false
+        type: string
+      user:
+        description: "Subscribe only: Discord user ID"
+        required: false
+        type: string
+      token:
+        description: "Subscribe only: Discord interaction token (set by the Worker)"
         required: false
         type: string
 
@@ -37,6 +46,9 @@ jobs:
           DISCORD_USER_IDS: ${{ secrets.DISCORD_USER_IDS }}
           COMMAND: ${{ inputs.command }}
           DAY: ${{ inputs.day }}
+          SUBS_SECRET: ${{ secrets.SUBS_SECRET }}
+          SUB_USER: ${{ inputs.user }}
+          SUB_TOKEN: ${{ inputs.token }}
         run: |
           case "$COMMAND" in
             schedule)
@@ -47,5 +59,11 @@ jobs:
               if [ -n "$DAY" ]; then python -m anivo.run --schedule "$DAY"; else python -m anivo.run --schedule; fi ;;
             top-anime) python -m anivo.run --top-anime ;;
             top-characters) python -m anivo.run --top-characters ;;
+            subscribe)
+              case "$SUB_USER" in
+                ""|*[!0-9]*) echo "Invalid user id"; exit 1 ;;
+              esac
+              echo "::add-mask::$SUB_TOKEN"
+              python -m anivo.run --subscribe "$SUB_USER" "$SUB_TOKEN" ;;
             *) echo "Unknown command: $COMMAND"; exit 1 ;;
           esac
