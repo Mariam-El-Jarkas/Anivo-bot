@@ -14,6 +14,14 @@
 
 ANIVO is an automated anime news assistant. It follows trusted anime news sources around the clock, rewrites each fresh story in clear Modern Standard Arabic with Google Gemini, and delivers up-to-date news, trailers, episode alerts and weekly charts straight to Discord. It runs entirely on GitHub Actions, so no server has to stay on.
 
+## Get ANIVO
+
+1. Open the [install link](https://discord.com/oauth2/authorize?client_id=1573668367313797230) and tap **Authorize**.
+2. In any Discord chat, type `/subscribe`.
+3. ANIVO sends you a welcome message, then fresh anime news, trailers and new episode alerts as direct messages.
+
+ANIVO never messages anyone who has not subscribed. Type `/unsubscribe` at any time to stop.
+
 ## Features
 
 - **Fast, free sources:** Anime News Network, Anime Corner, Anime Trending, Siliconera and MyAnimeList, checked every 5 minutes. Extra RSS feeds can be added with `EXTRA_FEEDS`.
@@ -22,6 +30,7 @@ ANIVO is an automated anime news assistant. It follows trusted anime news source
 - **Natural Arabic:** Gemini rewrites with a different style each time and avoids repeating recent openings, so messages don't all sound alike. Anime titles and names stay in English.
 - **Poster images:** normal news arrives with the story's poster.
 - **Video news:** trailers and teasers arrive as one bold Arabic line, the YouTube link, and the ANIVO signature.
+- **Open to everyone:** anyone can subscribe with `/subscribe` and leave with `/unsubscribe`. A short cooldown per person keeps spam out.
 - **Slash commands in Discord:** `/schedule`, `/top-anime` and `/top-characters`.
 - **Episode alerts:** every newly aired episode is sent once, with the official streaming link (Crunchyroll first) and the ANIVO signature.
 - **Failure alerts:** if every source fails, ANIVO sends a notice instead of staying silent.
@@ -30,11 +39,13 @@ ANIVO is an automated anime news assistant. It follows trusted anime news source
 
 | Command | What you get |
 |---|---|
+| `/subscribe` | Start receiving ANIVO news and episode alerts in your direct messages. Open to everyone. |
+| `/unsubscribe` | Stop receiving ANIVO messages. Open to everyone. |
 | `/schedule` | The weekly anime schedule as image pages. Add `day` for one day only. |
 | `/top-anime` | This week's Anime Trending top anime chart. |
 | `/top-characters` | This week's top male and female characters. |
 
-Only the user IDs listed in `ALLOWED_USER_IDS` can use them. Results arrive as DMs to every ID in `DISCORD_USER_IDS`. Setup details are in [`discord-commands/`](discord-commands/).
+`/schedule`, `/top-anime` and `/top-characters` are reserved for the user IDs listed in `ALLOWED_USER_IDS`, and their results arrive as DMs to every ID in `DISCORD_USER_IDS`. `/subscribe` and `/unsubscribe` are open to everyone. Setup details are in [`discord-commands/`](discord-commands/).
 
 ## How it works
 
@@ -69,6 +80,7 @@ Anivo-bot/
 │   ├── rewriter.py                  # Gemini prompts and Arabic styles
 │   ├── media.py                     # YouTube link and poster lookup
 │   ├── discord_client.py            # Discord DM delivery
+│   ├── subscribers.py               # subscriber list and replies
 │   ├── ranking_image.py             # chart and schedule images
 │   └── state.py                     # SQLite memory
 ├── discord-commands/
@@ -90,6 +102,7 @@ Add these under **Settings → Secrets and variables → Actions**:
 | `GEMINI_API_KEY` | Google Gemini API key |
 | `DISCORD_BOT_TOKEN` | Discord bot token |
 | `DISCORD_USER_IDS` | Recipient Discord user IDs, separated by commas |
+| `SUBS_SECRET` | Shared password between GitHub and the Worker for the subscriber list |
 | `EXTRA_FEEDS` | Optional extra RSS feed URLs |
 
 Optional settings: `GEMINI_MODEL` (default `gemini-3.5-flash-lite`), `ANIVO_RETENTION_DAYS` (default 7). Never commit keys or tokens.
@@ -100,9 +113,12 @@ Optional settings: `GEMINI_MODEL` (default `gemini-3.5-flash-lite`), `ANIVO_RETE
 2. Create a Cloudflare Worker from `discord-commands/worker.js` and add its variables:
    - `DISCORD_PUBLIC_KEY`: the Public Key
    - `ALLOWED_USER_IDS`: user IDs allowed to run commands, separated by commas
+   - `SUBS_SECRET` (secret): the same value as the repository secret of that name
+   - `SUBS`: a Cloudflare KV namespace binding that stores the subscriber list privately, outside this repository
    - `GITHUB_TOKEN` (secret): a fine-grained token for this repository with **Actions: Read and write**. It expires, so renew it before the expiry date.
-3. Set the Worker URL as the **Interactions Endpoint URL** in the Developer Portal.
-4. Run the **ANIVO - Register Discord commands** workflow once and enter the Application ID.
+3. Add two cron triggers to the Worker (every 5 and every 10 minutes). They start the news and episode checks on time.
+4. Set the Worker URL as the **Interactions Endpoint URL** in the Developer Portal.
+5. Run the **ANIVO - Register Discord commands** workflow once and enter the Application ID.
 
 ### Run something by hand
 
@@ -116,7 +132,8 @@ Open **Actions**, pick a workflow, and choose **Run workflow**. `ANIVO - Run a c
 
 ## Notes
 
-- GitHub schedules runs on a best-effort basis, so a story or episode can arrive a few minutes late.
+- Checks are started on a timer by the Worker, so a story or episode can still arrive a few minutes late.
+- Subscribers' IDs are stored privately and are never published in this repository.
 - Arabic text is generated by AI, so a quick read before sharing is recommended.
 - Official subtitles depend on the streaming service. Crunchyroll offers Arabic subtitles on many titles, but not all.
 
