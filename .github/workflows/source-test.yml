@@ -1,0 +1,49 @@
+name: TEMP - Source test
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Test feeds
+        run: |
+          pip install -q requests feedparser
+          python - <<'PY'
+          import requests, feedparser, calendar, time
+          U = """
+          https://www.animenewsnetwork.com/all/rss.xml
+          https://www.animenewsnetwork.com/news/rss.xml
+          https://www.crunchyroll.com/news/rss?lang=en
+          https://myanimelist.net/rss/news.xml
+          https://animecorner.me/feed/
+          https://www.cartoonbrew.com/feed
+          https://www.siliconera.com/feed/
+          https://www.otakuusamagazine.com/feed/
+          https://natalie.mu/comic/feed/news
+          https://animeanime.jp/rss/index.rdf
+          https://www.reddit.com/r/anime/new/.rss
+          https://www.animetrending.com/feed
+          https://anitrendz.net/news/feed
+          https://nitter.net/animetherapy/rss
+          https://nitter.jaydenha.uk/animetherapy/rss
+          https://nitter.meowing.monster/animetherapy/rss
+          https://xcancel.com/animetherapy/rss
+          https://rsshub.app/twitter/user/animetherapy
+          https://syndication.twitter.com/srv/timeline-profile/screen-name/animetherapy
+          https://api.fxtwitter.com/animetherapy
+          """.split()
+          for u in U:
+              try:
+                  r = requests.get(u, timeout=20, headers={"User-Agent": "Mozilla/5.0 (compatible; ANIVO/0.5)"})
+                  info = ""
+                  if r.ok and r.text.lstrip().startswith("<"):
+                      f = feedparser.parse(r.content)
+                      ts = [calendar.timegm(e.published_parsed) for e in f.entries if e.get("published_parsed")]
+                      if ts:
+                          info = "entries=%d newest_age_h=%.1f | %s" % (len(f.entries), (time.time()-max(ts))/3600, f.entries[0].get("title","")[:60])
+                      else:
+                          info = "entries=%d (no dates)" % len(f.entries)
+                  print(r.status_code, u, info, flush=True)
+              except Exception as e:
+                  print("ERR", u, str(e)[:80], flush=True)
+          PY
