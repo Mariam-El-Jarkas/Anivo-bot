@@ -425,53 +425,41 @@ def fetch_anitrendz_chart(chart="top-anime", limit=10):
     return entries[:limit]
 
 
-def fetch_recent_witanime_episodes(hours=24):
+def fetch_recent_witanime_episodes(limit=30):
+    """Latest episodes listed on the WitAnime home page (newest first).
+
+    The old sitemap is blocked (HTTP 403), and the home page has no timestamps,
+    so freshness is decided by the caller: anything not seen before is new.
+    """
     base = os.getenv("WITANIME_BASE", "https://witanime.site").rstrip("/")
     try:
         response = requests.get(
-            f"{base}/sitemap.xml",
-            headers={"User-Agent": "Mozilla/5.0 (compatible; ANIVO/0.4)"},
+            base + "/",
+            headers={"User-Agent": "Mozilla/5.0 (compatible; ANIVO/0.5)"},
             timeout=25,
         )
         response.raise_for_status()
     except requests.RequestException as exc:
-        print(f"[WARN] WitAnime episode sitemap unavailable: {exc}")
+        print(f"[WARN] WitAnime home page unavailable: {exc}")
         return []
-    root = ElementTree.fromstring(response.content)
-    namespace = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
-    episode_sitemaps = [
-        loc.text
-        for loc in root.findall(".//s:loc", namespace)
-        if "/sitemap-episodes-" in (loc.text or "")
-    ]
 
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
-    recent = []
-    for sitemap_url in episode_sitemaps:
-        sitemap = requests.get(sitemap_url, timeout=25)
-        sitemap.raise_for_status()
-        sitemap_root = ElementTree.fromstring(sitemap.content)
-        for url in sitemap_root.findall(".//s:url", namespace):
-            loc = url.find("s:loc", namespace)
-            lastmod = url.find("s:lastmod", namespace)
-            if loc is None or lastmod is None:
-                continue
-            try:
-                updated = datetime.fromisoformat(lastmod.text.replace("Z", "+00:00"))
-            except (AttributeError, ValueError):
-                continue
-            if updated < cutoff:
-                continue
-
-            path = loc.text.rstrip("/").split("/watch/", 1)[-1]
-            parts = path.rsplit("/", 1)
-            if len(parts) != 2:
-                continue
-            slug, episode = parts
-            recent.append({
-                "anime": slug.replace("-", " ").title(),
-                "episode": episode,
-                "url": loc.text,
-                "updated_at": updated.isoformat(),
-            })
-    return sorted(recent, key=lambda item: item["updated_at"], reverse=True)
+    cards = re.findall(
+        r'href="(https?://[^"/]+/watch/([^"/]+)/(\d+))"[^>]*>(.*?)</a>',
+        response.text,
+        flags=re.S,
+    )
+    episodes, seen = [], set()
+    for url, slug, number, body in cards:
+        if url in seen:
+            continue
+        seen.add(url)
+        title = re.search(r"<h3[^>]*>(.*?)</h3>", body, flags=re.S)
+        poster = re.search(r'<img[^>]+src="([^"]+)"', body)
+        name = clean_text(title.group(1)) if title else slug.replace("-", " ").title()
+        episodes.append({
+            "anime": name,
+            "episode": number,
+            "url": url,
+            "poster": poster.group(1) if poster else None,
+        })
+    return episodes[:limit]
