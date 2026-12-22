@@ -19,7 +19,7 @@ from anivo.sources import (
     NEWS_FEEDS,
     fetch_anitrendz_chart,
     fetch_anime_schedule,
-    fetch_recent_witanime_episodes,
+    fetch_recent_episodes,
 )
 from anivo.state import get_cache, set_cache
 
@@ -55,15 +55,15 @@ def is_duplicate_story(title, sent_titles, threshold=0.7):
 
 
 EPISODE_LINES = [
-    'الحلقة {ep} من أنمي "{name}" متوفرة الآن مترجمة للعربية',
-    'نزلت الحلقة {ep} من أنمي "{name}" مع الترجمة العربية',
-    'الحلقة الجديدة ({ep}) من أنمي "{name}" صارت متاحة بالترجمة العربية',
-    'تقدرون تشاهدون الحلقة {ep} من أنمي "{name}" مترجمة للعربية الآن',
+    'الحلقة {ep} من أنمي "{name}" نزلت الآن على {site}',
+    'صدرت الحلقة {ep} من أنمي "{name}" وهي متاحة على {site}',
+    'الحلقة الجديدة ({ep}) من أنمي "{name}" صارت على {site}',
+    'تقدرون تشاهدون الحلقة {ep} من أنمي "{name}" الآن على {site}',
 ]
 
 
 def episode_message(item):
-    line = random.choice(EPISODE_LINES).format(ep=item["episode"], name=item["anime"])
+    line = random.choice(EPISODE_LINES).format(ep=item["episode"], name=item["anime"], site=item["site"])
     return f"{bold(line)}\n\n{item['url']}\n\n{bold(SIGNATURE)}"
 
 
@@ -129,14 +129,11 @@ def main():
         return
 
     if "--episodes" in sys.argv:
-        items = fetch_recent_witanime_episodes()
-        if not items:
-            print("[SKIPPED] No WitAnime episodes could be fetched.")
-            return
-        first_run = not get_cache("witanime:initialized")
+        items = fetch_recent_episodes()
+        first_run = not get_cache("episodes:initialized")
         sent_count = 0
         for item in reversed(items):  # oldest first
-            cache_key = f"witanime:{item['url']}"
+            cache_key = f"episode:{item['id']}"
             if get_cache(cache_key):
                 continue
             set_cache(cache_key, {"sent": not first_run})
@@ -144,8 +141,8 @@ def main():
                 continue  # first run: remember what is already out, send nothing
             send_message(episode_message(item))
             sent_count += 1
-        set_cache("witanime:initialized", {"at": time.time()})
-        print(f"[DONE] Sent {sent_count} new WitAnime episodes.")
+        set_cache("episodes:initialized", {"at": time.time()})
+        print(f"[DONE] Sent {sent_count} new episodes.")
         return
 
     if "--schedule" in sys.argv:
