@@ -1,6 +1,14 @@
-# ANIVO 🌸
+<p align="center">
+  <img src="assets/banner.png" alt="ANIVO banner" width="100%">
+</p>
 
-### Your personal anime news assistant.
+<p align="center">
+  <img src="assets/logo.png" alt="ANIVO logo" width="240">
+</p>
+
+<h1 align="center">ANIVO 🌸</h1>
+
+<h3 align="center">Your personal anime news assistant.</h3>
 
 [![News check](https://github.com/Mariam-El-Jarkas/Anivo-bot/actions/workflows/scheduled-check.yml/badge.svg)](https://github.com/Mariam-El-Jarkas/Anivo-bot/actions/workflows/scheduled-check.yml)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
