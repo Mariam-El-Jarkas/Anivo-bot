@@ -1,8 +1,4 @@
 <p align="center">
-  <img src="assets/banner.png" alt="ANIVO banner" width="100%">
-</p>
-
-<p align="center">
   <img src="assets/logo.png" alt="ANIVO logo" width="240">
 </p>
 
