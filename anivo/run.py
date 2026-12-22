@@ -6,6 +6,7 @@ from anivo.sources import fetch_all
 from anivo.state import load, save
 from anivo.rewriter import SkipItem, rewrite
 from anivo.discord_client import send_news
+from anivo.media import find_video_link, is_video_news
 from anivo.discord_client import send_message, bold, SIGNATURE
 from anivo.ranking_image import (
     build_character_image,
@@ -221,8 +222,9 @@ def main():
             print(f"[DUPLICATE] {item['link']}")
             continue
         try:
-            news_text = rewrite(item)
-            send_news(item, news_text)
+            video_link = find_video_link(item) if is_video_news(item) else None
+            news_text = rewrite(item, video=bool(video_link))
+            send_news(item, news_text, video_link)
 
             seen.add(item["id"])
             sent_titles = (sent_titles + [item["title"]])[-60:]
