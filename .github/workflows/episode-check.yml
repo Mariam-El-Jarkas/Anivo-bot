@@ -1,8 +1,10 @@
-name: ANIVO - Check WitAnime episodes
+name: ANIVO - Check new episodes
 
-# On hold: WitAnime answers GitHub servers with HTTP 403 (home page and
-# sitemap), so this job cannot read episodes yet. Manual runs only.
+# Sends each newly aired episode once, with its official streaming link
+# (AniList data). The first run only records what is already out.
 on:
+  schedule:
+    - cron: "*/10 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -25,8 +27,7 @@ jobs:
         env:
           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
           DISCORD_USER_IDS: ${{ secrets.DISCORD_USER_IDS }}
-          WITANIME_BASE: "https://witanime.site"
-        run: python -m anivo.run --episodes
+                  run: python -m anivo.run --episodes
 
       - name: Save ANIVO SQLite memory
         run: |
