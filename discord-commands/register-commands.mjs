@@ -19,6 +19,8 @@ const commands = [
   },
   { name: "top-anime", description: "Top 10 anime this week" },
   { name: "top-characters", description: "Top male and female characters this week" },
+  { name: "subscribe", description: "Get ANIVO anime news and new episodes in your DMs" },
+  { name: "unsubscribe", description: "Stop receiving ANIVO messages" },
 ].map((c) => ({ ...c, integration_types: [0, 1], contexts: [0, 1, 2] }));
 
 const response = await fetch(`https://discord.com/api/v10/applications/${DISCORD_APP_ID}/commands`, {
