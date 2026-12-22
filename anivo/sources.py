@@ -425,41 +425,71 @@ def fetch_anitrendz_chart(chart="top-anime", limit=10):
     return entries[:limit]
 
 
-def fetch_recent_witanime_episodes(limit=30):
-    """Latest episodes listed on the WitAnime home page (newest first).
+ANILIST_URL = "https://graphql.anilist.co"
+EPISODE_QUERY = """
+query ($from: Int, $to: Int) {
+  Page(perPage: 50) {
+    airingSchedules(airingAt_greater: $from, airingAt_lesser: $to, sort: TIME_DESC) {
+      id
+      episode
+      airingAt
+      media {
+        title { romaji english }
+        format
+        countryOfOrigin
+        popularity
+        isAdult
+        externalLinks { site url type }
+      }
+    }
+  }
+}
+"""
+EPISODE_FORMATS = {"TV", "TV_SHORT", "ONA"}
+EPISODE_SITES = ("Crunchyroll", "Netflix", "Disney Plus", "Amazon Prime Video")  # official, Arabic subtitles on many titles
+MIN_EPISODE_POPULARITY = 3000  # skips obscure shows so the chat is not flooded
 
-    The old sitemap is blocked (HTTP 403), and the home page has no timestamps,
-    so freshness is decided by the caller: anything not seen before is new.
+
+def fetch_recent_episodes(hours=6):
+    """Episodes that aired in the last few hours, with an official streaming link.
+
+    Uses AniList (reachable from GitHub, unlike WitAnime). The caller decides what
+    is new by remembering the ids it already sent.
     """
-    base = os.getenv("WITANIME_BASE", "https://witanime.site").rstrip("/")
+    now = int(time.time())
     try:
-        response = requests.get(
-            base + "/",
-            headers={"User-Agent": "Mozilla/5.0 (compatible; ANIVO/0.5)"},
+        response = requests.post(
+            ANILIST_URL,
+            json={"query": EPISODE_QUERY, "variables": {"from": now - hours * 3600, "to": now}},
             timeout=25,
         )
         response.raise_for_status()
-    except requests.RequestException as exc:
-        print(f"[WARN] WitAnime home page unavailable: {exc}")
+        rows = response.json()["data"]["Page"]["airingSchedules"]
+    except (requests.RequestException, KeyError, ValueError) as exc:
+        print(f"[WARN] AniList episode list unavailable: {exc}")
         return []
 
-    cards = re.findall(
-        r'href="(https?://[^"/]+/watch/([^"/]+)/(\d+))"[^>]*>(.*?)</a>',
-        response.text,
-        flags=re.S,
-    )
-    episodes, seen = [], set()
-    for url, slug, number, body in cards:
-        if url in seen:
+    episodes = []
+    for row in rows:
+        media = row["media"]
+        if (
+            media.get("isAdult")
+            or media.get("format") not in EPISODE_FORMATS
+            or media.get("countryOfOrigin") != "JP"
+            or (media.get("popularity") or 0) < MIN_EPISODE_POPULARITY
+        ):
             continue
-        seen.add(url)
-        title = re.search(r"<h3[^>]*>(.*?)</h3>", body, flags=re.S)
-        poster = re.search(r'<img[^>]+src="([^"]+)"', body)
-        name = clean_text(title.group(1)) if title else slug.replace("-", " ").title()
+        links = [link for link in media.get("externalLinks") or [] if link.get("site") in EPISODE_SITES]
+        links.sort(key=lambda link: EPISODE_SITES.index(link["site"]))  # Crunchyroll first
+        if not links:
+            continue
+        title = media["title"]
         episodes.append({
-            "anime": name,
-            "episode": number,
-            "url": url,
-            "poster": poster.group(1) if poster else None,
+            "id": row["id"],
+            "anime": title.get("english") or title.get("romaji"),
+            "episode": row["episode"],
+            "site": links[0]["site"],
+            "url": links[0]["url"],
+            "aired_at": row["airingAt"],
         })
-    return episodes[:limit]
+    return episodes
